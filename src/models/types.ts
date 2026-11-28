@@ -15,6 +15,7 @@ export interface Session {
     level: number | null;
     characters: string[];
     canonEvents: string[];
+    sidequests: string[];
     filePath: string;
 }
 

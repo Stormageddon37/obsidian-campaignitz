@@ -8,6 +8,8 @@ export interface CampaignitzSettings {
     actCount: number;
     plotlines: PlotlineConfig[];
     sessionDateField: string;
+    sidequestsFolder: string;
+    sidequestPlotline: string;
 }
 
 export const DEFAULT_SETTINGS: CampaignitzSettings = {
@@ -20,6 +22,8 @@ export const DEFAULT_SETTINGS: CampaignitzSettings = {
         { id: "C", name: "C", color: DEFAULT_PLOTLINE_COLORS[2] },
     ],
     sessionDateField: "played_on",
+    sidequestsFolder: "Worldbuilding/Sidequests",
+    sidequestPlotline: "C",
 };
 
 export class CampaignitzSettingTab extends PluginSettingTab {
@@ -37,6 +41,8 @@ export class CampaignitzSettingTab extends PluginSettingTab {
             case "sessionsFolder": return s.sessionsFolder;
             case "actCount": return s.actCount;
             case "sessionDateField": return s.sessionDateField;
+            case "sidequestsFolder": return s.sidequestsFolder;
+            case "sidequestPlotline": return s.sidequestPlotline;
             default: return undefined;
         }
     }
@@ -48,6 +54,8 @@ export class CampaignitzSettingTab extends PluginSettingTab {
             case "sessionsFolder": s.sessionsFolder = value as string; break;
             case "actCount": s.actCount = value as number; break;
             case "sessionDateField": s.sessionDateField = value as string; break;
+            case "sidequestsFolder": s.sidequestsFolder = value as string; break;
+            case "sidequestPlotline": s.sidequestPlotline = value as string; break;
         }
         await this.plugin.saveSettings();
     }
@@ -95,6 +103,24 @@ export class CampaignitzSettingTab extends PluginSettingTab {
                     type: "text" as const,
                     key: "sessionDateField",
                     placeholder: "played_on",
+                },
+            },
+            {
+                name: "Sidequests folder",
+                desc: "Folder of sidequest notes; each one referenced by a session appears on the timeline (leave blank to disable)",
+                control: {
+                    type: "text" as const,
+                    key: "sidequestsFolder",
+                    placeholder: "Worldbuilding/Sidequests",
+                },
+            },
+            {
+                name: "Sidequest plotline",
+                desc: "ID of the plotline sidequests render on",
+                control: {
+                    type: "text" as const,
+                    key: "sidequestPlotline",
+                    placeholder: "C",
                 },
             },
         ];

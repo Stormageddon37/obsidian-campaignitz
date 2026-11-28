@@ -1,8 +1,8 @@
 import { Plugin } from "obsidian";
 import { CampaignitzSettings, CampaignitzSettingTab, DEFAULT_SETTINGS } from "./settings";
 import { CampaignTimelineView, VIEW_TYPE_CAMPAIGN_TIMELINE } from "./views/CampaignTimelineView";
-import { parseCanonEvents, parseSessions } from "./services/parser";
-import { buildTimelineSVG, TimelineData } from "./components/TimelineSVG";
+import { parseCanonEvents, parseSessions, parseSidequests, buildSidequestEvents } from "./services/parser";
+import { buildTimelineSVG, observeTimelineResize, TimelineData } from "./components/TimelineSVG";
 
 export default class CampaignitzPlugin extends Plugin {
     settings: CampaignitzSettings = DEFAULT_SETTINGS;
@@ -39,8 +39,11 @@ export default class CampaignitzPlugin extends Plugin {
 
             const settings = this.settings;
             const { events, actLabels } = await parseCanonEvents(this.app, settings.canonEventsPath);
-            const canonEventNames = new Set(events.map((e) => e.name));
-            const sessions = await parseSessions(this.app, settings.sessionsFolder, canonEventNames);
+            const sidequests = settings.sidequestsFolder
+                ? await parseSidequests(this.app, settings.sidequestsFolder)
+                : [];
+            const sessions = await parseSessions(this.app, settings.sessionsFolder);
+            events.push(...buildSidequestEvents(sidequests, sessions, settings.sidequestPlotline));
 
             const data: TimelineData = {
                 events,
@@ -51,23 +54,7 @@ export default class CampaignitzPlugin extends Plugin {
             };
 
             buildTimelineSVG(el, data, this.app);
-
-            let resizeTimer: number | null = null;
-            let lastWidth = el.clientWidth;
-            const observer = new ResizeObserver(() => {
-                const w = el.clientWidth;
-                if (w === lastWidth || w === 0 || lastWidth === 0) {
-                    lastWidth = w;
-                    return;
-                }
-                lastWidth = w;
-                if (resizeTimer) window.clearTimeout(resizeTimer);
-                resizeTimer = window.setTimeout(() => {
-                    buildTimelineSVG(el, data, this.app);
-                }, 150);
-            });
-            observer.observe(el);
-            this.register(() => observer.disconnect());
+            this.register(observeTimelineResize(el, settings.actCount, () => buildTimelineSVG(el, data, this.app)));
         });
     }
 

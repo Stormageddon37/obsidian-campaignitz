@@ -72,13 +72,6 @@
     fill: var(--text-normal);
 }
 
-.campaignitz-cross-link {
-    stroke: var(--text-faint);
-    stroke-width: 2;
-    stroke-dasharray: 6, 4;
-    stroke-opacity: 0.6;
-}
-
 .campaignitz-plotline-label {
     font-size: 13px;
     font-weight: 600;

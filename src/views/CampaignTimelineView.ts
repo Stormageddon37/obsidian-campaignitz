@@ -1,14 +1,13 @@
 import { ItemView, WorkspaceLeaf, setIcon } from "obsidian";
 import type CampaignitzPlugin from "../main";
-import { parseCanonEvents, parseSessions } from "../services/parser";
-import { buildTimelineSVG, TimelineData } from "../components/TimelineSVG";
+import { parseCanonEvents, parseSessions, parseSidequests, buildSidequestEvents } from "../services/parser";
+import { buildTimelineSVG, observeTimelineResize, TimelineData } from "../components/TimelineSVG";
 
 export const VIEW_TYPE_CAMPAIGN_TIMELINE = "campaignitz-timeline";
 
 export class CampaignTimelineView extends ItemView {
     plugin: CampaignitzPlugin;
-    private resizeObserver: ResizeObserver | null = null;
-    private lastData: TimelineData | null = null;
+    private disposeResize: (() => void) | null = null;
 
     constructor(leaf: WorkspaceLeaf, plugin: CampaignitzPlugin) {
         super(leaf);
@@ -32,10 +31,8 @@ export class CampaignTimelineView extends ItemView {
     }
 
     async onClose(): Promise<void> {
-        if (this.resizeObserver) {
-            this.resizeObserver.disconnect();
-            this.resizeObserver = null;
-        }
+        this.disposeResize?.();
+        this.disposeResize = null;
         this.contentEl.empty();
     }
 
@@ -57,8 +54,11 @@ export class CampaignTimelineView extends ItemView {
         const settings = this.plugin.settings;
         const { events, actLabels } = await parseCanonEvents(this.app, settings.canonEventsPath);
 
-        const canonEventNames = new Set(events.map((e) => e.name));
-        const sessions = await parseSessions(this.app, settings.sessionsFolder, canonEventNames);
+        const sidequests = settings.sidequestsFolder
+            ? await parseSidequests(this.app, settings.sidequestsFolder)
+            : [];
+        const sessions = await parseSessions(this.app, settings.sessionsFolder);
+        events.push(...buildSidequestEvents(sidequests, sessions, settings.sidequestPlotline));
 
         if (events.length === 0 && sessions.length === 0) {
             timelineContainer.createEl("p", {
@@ -76,26 +76,11 @@ export class CampaignTimelineView extends ItemView {
             actCount: settings.actCount,
         };
 
-        this.lastData = data;
         buildTimelineSVG(timelineContainer, data, this.app);
 
-        if (this.resizeObserver) this.resizeObserver.disconnect();
-        let resizeTimer: number | null = null;
-        let lastWidth = timelineContainer.clientWidth;
-        this.resizeObserver = new ResizeObserver(() => {
-            const w = timelineContainer.clientWidth;
-            if (w === lastWidth || w === 0 || lastWidth === 0) {
-                lastWidth = w;
-                return;
-            }
-            lastWidth = w;
-            if (resizeTimer) window.clearTimeout(resizeTimer);
-            resizeTimer = window.setTimeout(() => {
-                if (this.lastData) {
-                    buildTimelineSVG(timelineContainer, this.lastData, this.app);
-                }
-            }, 150);
-        });
-        this.resizeObserver.observe(timelineContainer);
+        this.disposeResize?.();
+        this.disposeResize = observeTimelineResize(timelineContainer, settings.actCount, () =>
+            buildTimelineSVG(timelineContainer, data, this.app)
+        );
     }
 }

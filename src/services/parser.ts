@@ -1,7 +1,6 @@
 import { App, TFile, TFolder } from "obsidian";
 import { CanonEvent, Session } from "../models/types";
 
-const WIKILINK_RE = /\[\[([^\]]+)\]\]/g;
 const PLOTLINE_MULTI_RE = /\(((?:\[\[[^\]]+\]\](?:,\s*)?)+)\)/g;
 const WIKILINK_INNER_RE = /\[\[([^\]]+)\]\]/g;
 const CHECKBOX_RE = /^(\s*)-\s*\[([ xX])\]\s*/;
@@ -74,8 +73,7 @@ export async function parseCanonEvents(
 
 export async function parseSessions(
     app: App,
-    folderPath: string,
-    canonEventNames: Set<string>
+    folderPath: string
 ): Promise<Session[]> {
     const folder = app.vault.getAbstractFileByPath(folderPath);
     if (!(folder instanceof TFolder)) return [];
@@ -100,33 +98,15 @@ export async function parseSessions(
 
         const playedOn = parseDate(fm.played_on);
 
-        const characters: string[] = [];
-        if (Array.isArray(fm.characters)) {
-            for (const c of fm.characters) {
-                const m = String(c).match(/\[\[([^\]|]+)/);
-                characters.push(m ? m[1] : String(c));
-            }
-        }
-
-        const content = await app.vault.cachedRead(file);
-        const linkedCanonEvents: string[] = [];
-        let wlMatch: RegExpExecArray | null;
-        const wlRe = new RegExp(WIKILINK_RE.source, "g");
-        while ((wlMatch = wlRe.exec(content)) !== null) {
-            const linkTarget = wlMatch[1].split("|")[0];
-            if (canonEventNames.has(linkTarget)) {
-                linkedCanonEvents.push(linkTarget);
-            }
-        }
-
         sessions.push({
             number: sessionNumber,
             act,
             playedOn,
             gameDate: fm.game_date ? String(fm.game_date) : null,
             level: fm.level != null ? Number(fm.level) : null,
-            characters,
-            canonEvents: [...new Set(linkedCanonEvents)],
+            characters: parseLinkList(fm.characters),
+            canonEvents: [...new Set(parseLinkList(fm.events))],
+            sidequests: [...new Set(parseLinkList(fm.sidequests))],
             filePath: file.path,
         });
     }
@@ -139,6 +119,74 @@ export async function parseSessions(
     });
 
     return sessions;
+}
+
+export interface Sidequest {
+    name: string;
+    filePath: string;
+    completed: boolean;
+    plotlines: string[];
+}
+
+export async function parseSidequests(app: App, folderPath: string): Promise<Sidequest[]> {
+    const folder = app.vault.getAbstractFileByPath(folderPath);
+    if (!(folder instanceof TFolder)) return [];
+
+    const files: TFile[] = [];
+    collectMarkdownFiles(folder, files);
+
+    return files.map((file) => {
+        const fm = app.metadataCache.getFileCache(file)?.frontmatter;
+        // Optional `plotlines:` frontmatter (e.g. [A, C]) overrides the default sidequest plotline.
+        return {
+            name: file.basename,
+            filePath: file.path,
+            completed: fm?.["played on"] != null,
+            plotlines: parseLinkList(fm?.plotlines),
+        };
+    });
+}
+
+// A sidequest lands on the timeline only once a session references it; its act is the earliest
+// such session. It renders on its own `plotlines:` if set, otherwise the configured default.
+export function buildSidequestEvents(
+    sidequests: Sidequest[],
+    sessions: Session[],
+    defaultPlotlineId: string
+): CanonEvent[] {
+    const placed = sidequests
+        .map((sq) => {
+            const refs = sessions.filter((s) => s.sidequests.includes(sq.name));
+            if (!refs.length) return null;
+            const act = Math.min(...refs.map((s) => s.act));
+            const anchor = Math.min(...refs.map((s) => s.playedOn?.getTime() ?? Infinity));
+            return { sq, act, anchor };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+        .sort((a, b) => a.anchor - b.anchor);
+
+    return placed.map(({ sq, act }, i) => ({
+        name: sq.name,
+        act,
+        plotlines: sq.plotlines.length ? sq.plotlines : [defaultPlotlineId],
+        completed: sq.completed,
+        order: i,
+        filePath: sq.filePath,
+    }));
+}
+
+// Parse a frontmatter value that may be a wikilink list, plain list, or single value
+// into a list of names/ids (strips [[ ]] and | aliases).
+function parseLinkList(value: unknown): string[] {
+    const items = Array.isArray(value) ? value : value == null ? [] : [value];
+    const out: string[] = [];
+    for (const item of items) {
+        const s = String(item).trim();
+        if (!s) continue;
+        const m = s.match(/\[\[([^\]|]+)/);
+        out.push(m ? m[1].trim() : s);
+    }
+    return out;
 }
 
 function collectMarkdownFiles(folder: TFolder, out: TFile[]): void {
